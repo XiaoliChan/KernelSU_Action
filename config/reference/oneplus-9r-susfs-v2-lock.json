@@ -1,10 +1,10 @@
 {
   "upstream": "https://gitlab.com/simonpunk/susfs4ksu.git",
   "branch": "gki-android12-5.10",
-  "commit": "784ac9e6fd49bb02499b5b60c57ccc9d0c680204",
+  "commit": "d85ed77b9a7de1f345fef1b28c593d801715d714",
   "version": "v2.4.0",
   "files": {
-    "kernel_patches/fs/susfs.c": "2a8bb10bca2ad5134cd65bf02ef56863795949b1d9cbed603c380b58d9bc61bf",
+    "kernel_patches/fs/susfs.c": "1ab3d666226169d12520db2536421b3e6804994eab934e946150781d11996e64",
     "kernel_patches/include/linux/susfs.h": "763a502a37c3ffa3807ba2cab46af31807b8bd87cccb86d12e552d0532a96573",
     "kernel_patches/include/linux/susfs_def.h": "e8a1cee4b41bcdce43998ae337e60fca9888b2f8bea47074fe3b3377220794d8",
     "kernel_patches/50_add_susfs_in_gki-android12-5.10.patch": "bc7b152944cf13384f17238df43fc3c97025c254b61e47afb9864cca1051e041"
