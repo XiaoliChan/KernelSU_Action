@@ -142,6 +142,49 @@ class SucompatVisibilityTests(unittest.TestCase):
         self.assertNotIn('ksu_handle_execveat_sucompat', '\n'.join(
             line for line in PATCH.read_text().splitlines() if line.startswith('+')))
 
+    def test_execveat_init_guard_does_not_leak_cred_refcount(self):
+        def guard_harness(added):
+            src = side(PATCH.read_text(), added)
+            start = src.index('int ksu_handle_execveat_init(')
+            marker = src.index('if (unlikely(!strcmp(filename->name, KSUD_PATH)))', start)
+            guard_fn = src[start:marker] + 'return ret;\n}\n'
+            return r'''
+#include <assert.h>
+#include <stdbool.h>
+struct cred { int sid; };
+struct task_struct { int pid; struct cred cred; };
+struct filename { const char *name; };
+struct user_arg_ptr { int unused; };
+#define EINVAL 22
+static struct task_struct cur;
+static struct task_struct *const current = &cur;
+static int leaked_cred_refs;
+static __attribute__((unused)) const struct cred *current_cred(void) {
+    return &current->cred;
+}
+static __attribute__((unused)) const struct cred *get_current_cred(void) {
+    ++leaked_cred_refs;
+    return &current->cred;
+}
+static bool is_init(const struct cred *cred) { return cred && cred->sid == 1; }
+''' + guard_fn + r'''
+int main(void) {
+    struct filename f = {"/system/bin/sh"};
+    struct user_arg_ptr a = {0}, e = {0};
+    cur.pid = 1; cur.cred.sid = 1;
+    assert(ksu_handle_execveat_init(&f, &a, &e) == -EINVAL);
+    cur.pid = 250; cur.cred.sid = 2;
+    assert(ksu_handle_execveat_init(&f, &a, &e) == -EINVAL);
+    cur.pid = 250; cur.cred.sid = 1;
+    assert(ksu_handle_execveat_init(&f, &a, &e) == 0);
+    return leaked_cred_refs;
+}
+'''
+        # Pre-fix code increments cred usage twice without put_cred().
+        self.compile_run(guard_harness(False), 2)
+        # Patched code borrows current_cred() with zero leaked references.
+        self.compile_run(guard_harness(True), 0)
+
 
 if __name__ == '__main__':
     unittest.main()

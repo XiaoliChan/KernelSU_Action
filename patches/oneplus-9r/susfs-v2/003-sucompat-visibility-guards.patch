@@ -1,7 +1,7 @@
 diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
 --- a/kernel/feature/sucompat.c
 +++ b/kernel/feature/sucompat.c
-@@ -23,40 +23,50 @@
+@@ -23,51 +23,61 @@ static int su_compat_feature_set(u64 value)
  
  static const struct ksu_feature_handler su_compat_handler = {
      .feature_id = KSU_FEATURE_SU_COMPAT,
@@ -42,7 +42,8 @@ diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
      if (current->pid == 1)
          return -EINVAL;
  
-     if (!is_init(get_current_cred()))
+-    if (!is_init(get_current_cred()))
++    if (!is_init(current_cred()))
          return -EINVAL;
  
      if (unlikely(!strcmp(filename->name, KSUD_PATH))) {
@@ -52,7 +53,18 @@ diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
          pr_info("hook_manager: escape to root for init executing ksud: %d\n", current->pid);
          pending_sucompat = ksu_sulog_capture_sucompat(filename->name, argv_user, GFP_KERNEL);
          escape_to_root_for_init();
-@@ -165,58 +175,64 @@
+         if (ret) {
+             pr_err("escape_to_root_for_init() failed: %d\n", ret);
+             return ret;
+         }
+         if (!argv_user_ptr || IS_ERR(argv_user_ptr)) {
+             pr_err("!argv_user_ptr || IS_ERR(argv_user_ptr)\n");
+             return 0;
+         }
+         ksu_sulog_emit_pending(pending_sucompat, ret, GFP_KERNEL);
+         return 0;
+     }
+@@ -165,58 +175,64 @@ int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr,
  extern struct static_key_true is_first_zygote;
  #endif
  
