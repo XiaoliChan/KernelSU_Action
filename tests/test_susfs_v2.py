@@ -248,8 +248,8 @@ struct fsnotify_group {int unused;}; struct fsnotify_iter_info {int unused;};
 struct work_struct {int unused;}; struct delayed_work {int unused;};
 struct qstr {const unsigned char *name; unsigned len;};
 struct path {void *mnt;};
-struct watch_dir {struct inode *inode; struct path kpath;} g_watch;
-static struct fsnotify_group group, *g = &group;
+struct watch_dir {struct inode *inode; struct path kpath;} susfs_watch_dir_data_media_0;
+static struct fsnotify_group group, *susfs_fsnotify_group = &group;
 static struct inode inode;
 static struct delayed_work sdcard_cleanup_dwork;
 static unsigned long sdcard_cleanup_scheduled;
@@ -274,7 +274,7 @@ static void path_put(struct path *p) { ++path_puts; }
         source += function(adapter, 'susfs_handle_sdcard_event')
         source += r'''
 int main(void) {
-    g_watch.inode = &inode; g_watch.kpath.mnt = &group;
+    susfs_watch_dir_data_media_0.inode = &inode; susfs_watch_dir_data_media_0.kpath.mnt = &group;
     in_callback = 1;
     susfs_handle_sdcard_event(&group, &inode, 0, NULL, 0, NULL, 0, NULL);
     susfs_handle_sdcard_event(&group, &inode, 0, NULL, 0, (const unsigned char *)"AndroidX", 0, NULL);
@@ -285,7 +285,7 @@ int main(void) {
     in_callback = 0;
     susfs_sdcard_cleanup_fn(NULL); susfs_sdcard_cleanup_fn(NULL);
     assert(destroyed == 1 && inode_puts == 1 && path_puts == 1);
-    assert(!g && !g_watch.inode && !g_watch.kpath.mnt && !susfs_is_sdcard_android_data_not_decrypted);
+    assert(!susfs_fsnotify_group && !susfs_watch_dir_data_media_0.inode && !susfs_watch_dir_data_media_0.kpath.mnt && !susfs_is_sdcard_android_data_not_decrypted);
     return 0;
 }
 '''
