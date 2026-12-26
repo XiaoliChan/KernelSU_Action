@@ -102,9 +102,12 @@ jobs:
           test ! -e "$KERNEL_DIR/include/linux/static_call.h"
           cp patches/oneplus-9r/include/linux/static_call.h "$KERNEL_DIR/include/linux/"
           patch -d "$KERNEL_DIR" -p1 --batch --fuzz=0 < patches/oneplus-9r/minimal_hooks/kernel-4.19-sukisu.patch
+          patch -d "$KERNEL_DIR/KernelSU" -p1 --batch --fuzz=0 \
+            < patches/oneplus-9r/ksu_fixes/sukisu-ultra-minimal/004-builtin-qhee-cfi-safety.patch
           # Install only the hash-locked native v2 core and reviewed 4.19 port.
           bash scripts/prepare-susfs-v2.sh
           sha256sum patches/oneplus-9r/minimal_hooks/*.patch \
+            patches/oneplus-9r/ksu_fixes/sukisu-ultra-minimal/004-builtin-qhee-cfi-safety.patch \
             patches/oneplus-9r/include/linux/static_call.h > "$WORKSPACE/diagnostics/input-patches.sha256"
 
       - name: Build pinned ABI-matched KernelPatch components

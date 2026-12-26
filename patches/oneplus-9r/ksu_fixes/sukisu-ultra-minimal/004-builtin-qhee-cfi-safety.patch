@@ -1,0 +1,206 @@
+diff --git a/kernel/feature/avc_audit.h b/kernel/feature/avc_audit.h
+index 2b86129..0128554 100644
+--- a/kernel/feature/avc_audit.h
++++ b/kernel/feature/avc_audit.h
+@@ -37,7 +37,7 @@ __maybe_unused void ksu_slow_avc_audit(u32 *tsid) { return; } // dummy
+ extern typeof(slow_avc_audit) slow_avc_audit;
+ 
+ #define SLOW_AVC_AUDIT_TYPE_1	u32 ssid, u32 tsid, u16 tclass, u32 requested, u32 audited, u32 denied, int result, struct common_audit_data *a
+-__overloaded static int ksu_slow_avc_audit_handler_1(SLOW_AVC_AUDIT_TYPE_1)
++__overloaded static __nocfi int ksu_slow_avc_audit_handler_1(SLOW_AVC_AUDIT_TYPE_1)
+ {
+ 	ksu_slow_avc_audit_inline(&tsid);
+ 
+@@ -46,7 +46,7 @@ __overloaded static int ksu_slow_avc_audit_handler_1(SLOW_AVC_AUDIT_TYPE_1)
+ }
+ 
+ #define SLOW_AVC_AUDIT_TYPE_2	struct selinux_state *state, u32 ssid, u32 tsid, u16 tclass, u32 requested, u32 audited, u32 denied, int result, struct common_audit_data *a
+-__overloaded static int ksu_slow_avc_audit_handler_2(SLOW_AVC_AUDIT_TYPE_2)
++__overloaded static __nocfi int ksu_slow_avc_audit_handler_2(SLOW_AVC_AUDIT_TYPE_2)
+ {
+ 	ksu_slow_avc_audit_inline(&tsid);
+ 
+@@ -55,7 +55,7 @@ __overloaded static int ksu_slow_avc_audit_handler_2(SLOW_AVC_AUDIT_TYPE_2)
+ }
+ 
+ #define SLOW_AVC_AUDIT_TYPE_3	struct selinux_state *state, u32 ssid, u32 tsid, u16 tclass, u32 requested, u32 audited, u32 denied, int result, struct common_audit_data *a, unsigned int flags
+-__overloaded static int ksu_slow_avc_audit_handler_3(SLOW_AVC_AUDIT_TYPE_3)
++__overloaded static __nocfi int ksu_slow_avc_audit_handler_3(SLOW_AVC_AUDIT_TYPE_3)
+ {
+ 	ksu_slow_avc_audit_inline(&tsid);
+ 
+@@ -64,7 +64,7 @@ __overloaded static int ksu_slow_avc_audit_handler_3(SLOW_AVC_AUDIT_TYPE_3)
+ }
+ 
+ #define SLOW_AVC_AUDIT_TYPE_4	u32 ssid, u32 tsid, u16 tclass, u32 requested, u32 audited, u32 denied, int result, struct common_audit_data *a, unsigned int flags
+-__overloaded static int ksu_slow_avc_audit_handler_4(SLOW_AVC_AUDIT_TYPE_4)
++__overloaded static __nocfi int ksu_slow_avc_audit_handler_4(SLOW_AVC_AUDIT_TYPE_4)
+ {
+ 	ksu_slow_avc_audit_inline(&tsid);
+ 
+diff --git a/kernel/feature/module_blacklist.c b/kernel/feature/module_blacklist.c
+index e028e3f..dc1fa9e 100644
+--- a/kernel/feature/module_blacklist.c
++++ b/kernel/feature/module_blacklist.c
+@@ -50,7 +50,7 @@ static const struct kernel_param_ops block_modules_param_ops = {
+ };
+ module_param_cb(block_modules, &block_modules_param_ops, NULL, 0440);
+ 
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0) && defined(CONFIG_ARM64)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0) && defined(CONFIG_ARM64) && defined(MODULE) && !defined(CONFIG_CFI_CLANG)
+ #define __AARCH64_init_module 105
+ static syscall_fn_t aarch64_init_module __read_mostly = nullptr;
+ asmlinkage long hook_aarch64_init_module_ret(const struct pt_regs *regs)
+@@ -142,7 +142,7 @@ void __init ksu_module_blacklist_init(void)
+ 	kick_all_cpus_sync();
+ 	pr_info("module_blacklist: blocking modules: %s\n", merged);
+ 
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0) && defined(CONFIG_ARM64)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0) && defined(CONFIG_ARM64) && defined(MODULE) && !defined(CONFIG_CFI_CLANG)
+ 	ksu_hook_syscall_init_module();
+ #endif
+ }
+diff --git a/kernel/feature/selinux_hide.c b/kernel/feature/selinux_hide.c
+index 2ba02ef..2087cc9 100644
+--- a/kernel/feature/selinux_hide.c
++++ b/kernel/feature/selinux_hide.c
+@@ -31,7 +31,11 @@
+  */
+ 
+ // enabled by default
++#if !defined(MODULE) && LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
++static bool ksu_selinux_hide_enabled __read_mostly = false;
++#else
+ static bool ksu_selinux_hide_enabled __read_mostly = true;
++#endif
+ 
+ // selinux_setprocattr handler
+ static __always_inline int ksu_hide_setprocattr_inline(const char *name, void *value, size_t size)
+@@ -585,6 +589,10 @@ static int selinux_hide_feature_get(u64 *value)
+ 
+ static int selinux_hide_feature_set(u64 value)
+ {
++#if !defined(MODULE) && LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
++	(void)value;
++	return -EOPNOTSUPP;
++#else
+ 	bool enable = value != 0;
+ 	int ret = 0;
+ 
+@@ -604,6 +612,7 @@ static int selinux_hide_feature_set(u64 value)
+ #endif
+ 
+ 	return ret;
++#endif
+ }
+ 
+ static const struct ksu_feature_handler selinux_hide_handler = {
+@@ -615,6 +624,13 @@ static const struct ksu_feature_handler selinux_hide_handler = {
+ 
+ void __init ksu_selinux_hide_init()
+ {
++#if !defined(MODULE) && LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
++	pr_info("selinux_hide: runtime text/rodata patching disabled on built-in < 5.10\n");
++	if (ksu_register_feature_handler(&selinux_hide_handler)) {
++		pr_err("Failed to register selinux_hide feature handler\n");
++	}
++	return;
++#else
+ 	ksu_selinux_hide_alloc_hazptr_slot();
+ 
+ #ifdef CONFIG_KSU_SUSFS
+@@ -628,6 +644,7 @@ void __init ksu_selinux_hide_init()
+ 	if (ksu_register_feature_handler(&selinux_hide_handler)) {
+ 		pr_err("Failed to register selinux_hide feature handler\n");
+ 	}
++#endif
+ }
+ 
+ void __exit ksu_selinux_hide_exit()
+diff --git a/kernel/hook/lsm/list.c b/kernel/hook/lsm/list.c
+index a64148c..7003dc4 100644
+--- a/kernel/hook/lsm/list.c
++++ b/kernel/hook/lsm/list.c
+@@ -11,6 +11,61 @@
+  *
+  */
+ // k4.2 ~ 6.7, LSM Hijacking, pure function pointer edition.
++#ifndef MODULE
++#ifndef CONFIG_KSU_SUSFS
++static int ksu_builtin_task_fix_setuid(struct cred *new, const struct cred *old, int flags)
++{
++	if (flags == LSM_SETID_RES)
++		ksu_handle_setresuid_cred(new, old);
++	return 0;
++}
++#endif
++
++static int ksu_builtin_inode_rename(struct inode *old_inode, struct dentry *old_dentry,
++				    struct inode *new_inode, struct dentry *new_dentry)
++{
++	ksu_rename_observer(old_dentry, new_dentry);
++	return 0;
++}
++
++static int ksu_builtin_file_permission(struct file *file, int mask)
++{
++#if !defined(CONFIG_KSU_TAMPER_SYSCALL_TABLE) && !defined(CONFIG_KSU_HACK_ARM64_BRANCH_LINK) && !defined(CONFIG_KSU_SUSFS)
++	if (unlikely(ksu_vfs_read_hook))
++		ksu_install_rc_hook(file);
++#endif
++	ksu_mount_hide_file_permission(file, mask);
++	return 0;
++}
++
++static struct security_hook_list ksu_builtin_hooks[] __lsm_ro_after_init = {
++#ifndef CONFIG_KSU_SUSFS
++	LSM_HOOK_INIT(task_fix_setuid, ksu_builtin_task_fix_setuid),
++#endif
++	LSM_HOOK_INIT(inode_rename, ksu_builtin_inode_rename),
++	LSM_HOOK_INIT(file_permission, ksu_builtin_file_permission),
++};
++
++static void ksu_decide_inode_setxattr(bool sh_hooked)
++{
++	(void)sh_hooked;
++}
++
++static void ksu_decide_setprocattr(bool sh_hooked)
++{
++	(void)sh_hooked;
++}
++
++static __init void ksu_lsm_hook_init(void)
++{
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
++	security_add_hooks(ksu_builtin_hooks, ARRAY_SIZE(ksu_builtin_hooks), "ksu");
++#else
++	security_add_hooks(ksu_builtin_hooks, ARRAY_SIZE(ksu_builtin_hooks));
++#endif
++	pr_info("LSM: built-in hooks initialized via security_add_hooks\n");
++}
++#else
+ extern struct security_hook_heads security_hook_heads;
+ 
+ static int (*task_fix_setuid_fn)(struct cred *new, const struct cred *old, int flags) __read_mostly = nullptr;
+@@ -354,3 +409,5 @@ static __init void ksu_lsm_hook_init(void)
+ #undef SETPROCATTR_TYPE_lsm
+ #undef SETPROCATTR_TYPE_lsmid
+ #undef ksu_setprocattr_overloaded
++
++#endif
+diff --git a/kernel/kbuild-config/cflags.mk b/kernel/kbuild-config/cflags.mk
+index 5bf1f65..be73f60 100644
+--- a/kernel/kbuild-config/cflags.mk
++++ b/kernel/kbuild-config/cflags.mk
+@@ -74,7 +74,9 @@ CFLAGS_REMOVE_core/init.o += -ftrivial-auto-var-init=pattern
+ CFLAGS_REMOVE_core/init.o += -ftrivial-auto-var-init=zero
+ CFLAGS_REMOVE_core/init.o += -enable-trivial-auto-var-init-zero-knowing-it-will-be-removed-from-clang
+ 
+-# if cflags can be macro'd, this will be called 'TRUST_ME'
++# Keep kernel-wide stack protector and SCS ABI intact for built-in kernels.
++ifeq ($(CONFIG_KSU),m)
+ CFLAGS_core/init.o += -fno-stack-protector -fno-stack-check
+ CFLAGS_REMOVE_core/init.o += -fsanitize=shadow-call-stack
++endif
+ endif # CONFIG_KSU_DEBUG
