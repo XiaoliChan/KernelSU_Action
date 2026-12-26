@@ -1,131 +1,138 @@
 diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
 --- a/kernel/feature/sucompat.c
 +++ b/kernel/feature/sucompat.c
-@@ -23,51 +23,61 @@ static int su_compat_feature_set(u64 value)
- 
- static const struct ksu_feature_handler su_compat_handler = {
-     .feature_id = KSU_FEATURE_SU_COMPAT,
-     .name = "su_compat",
-     .get_handler = su_compat_feature_get,
-     .set_handler = su_compat_feature_set,
- };
- 
- static char __user *sh_user_path(void)
+@@ -55,49 +55,59 @@ static char __user *ksud_user_path(void)
  {
-     return userspace_stack_buffer(sh_path, sizeof(sh_path));
+ 	constexpr char ksud_path[16] = KSUD_PATH;
+ 	return userspace_stack_buffer(ksud_path, sizeof(ksud_path));
  }
- 
- static char __user *ksud_user_path(void)
- {
-     return userspace_stack_buffer(ksud_path, sizeof(ksud_path));
- }
- 
  
  #ifdef CONFIG_KSU_SUSFS
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0)
+ /*
+  * 3.14+ ABI. Everything below is called from the inline hooks that the
+  * susfs4ksu kernel patch installs in fs/exec.c, fs/namei.c and fs/stat.c.
+  * These calls happen at the very beginning of the syscall, with a kernel
+  * struct filename that we are allowed to rewrite in place.
+  *
+  * Return convention: 0 means "this is a handled su session", any other value
+  * means "not ours, keep going".
+  */
+ int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv,
+ 			void *envp, int *flags);
+ 
 +/* Manual hooks must not expose the virtual su path to unprivileged tasks. */
 +static bool ksu_susfs_sucompat_path_allowed(void)
 +{
-+    if (!READ_ONCE(ksu_su_compat_enabled))
-+        return false;
-+    if (susfs_is_current_proc_no_su())
-+        return false;
-+    return __ksu_is_allow_uid_for_current(current_uid().val);
++	if (!ksu_su_compat_active())
++		return false;
++	if (susfs_is_current_proc_no_su())
++		return false;
++	return __ksu_is_allow_uid_for_current(current_uid().val);
 +}
 +
+ static int ksu_handle_execveat_init(struct filename *filename, struct user_arg_ptr *argv_user,
+ 				    struct user_arg_ptr *envp_user)
+ {
+ 	int ret = 0;
+ 
+ 	if (current->pid == 1)
+ 		return -EINVAL;
+ 
+-	if (!is_init(get_current_cred()))
++	if (!is_init(current_cred()))
+ 		return -EINVAL;
+ 
+ 	if (unlikely(!strcmp(filename->name, KSUD_PATH))) {
+ 		pr_info("hook_manager: escape to root for init executing ksud: %d\n", current->pid);
+ #ifdef CONFIG_KSU_FEATURE_SULOG
+ 		ksu_sulog_emit(KSU_SULOG_EVENT_SUCOMPAT, NULL, 0, GFP_KERNEL);
+ #endif
+ 		ret = escape_to_root_for_init();
+ 		if (ret) {
+ 			pr_err("escape_to_root_for_init() failed: %d\n", ret);
+ 			return ret;
+ 		}
+ 		return 0;
+ 	}
+ 
+ 	if (likely(!strstr(filename->name, "/app_process") && !strstr(filename->name, "/adbd") &&
+ 		   !strstr(filename->name, "/stub_zygote"))) {
+ 		pr_info("susfs: mark no sucompat checks for pid: '%d', exec: '%s'\n",
+ 			current->pid, filename->name);
+ 		susfs_set_current_proc_no_su();
+@@ -165,57 +175,71 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
+ 	memcpy_inline(filename->name, ksud_path, sizeof(ksud_path));
+ 	return 0;
+ }
+ 
+ int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv_user,
+ 				      void *envp_user, int *flags, int *retval)
+ {
+ 	if (*retval >= 0)
+ 		(void)ksu_install_su_fd();
+ 
+ 	return 0;
+ }
+ 
+ int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags)
+ {
+ 	return ksu_handle_execveat_sucompat(fd, filename_ptr, argv, envp, flags);
+ }
+ 
+ int ksu_handle_faccessat(int *dfd, struct filename **filename_ptr, int *mode, int *__unused_flags)
+ {
+-	struct filename *filename = *filename_ptr;
++	struct filename *filename;
++
++	if (!ksu_susfs_sucompat_path_allowed())
++		return 0;
+ 
++	if (unlikely(!filename_ptr))
++		return 0;
++
++	filename = *filename_ptr;
+ 	if (unlikely(IS_ERR(filename) || filename->name == NULL))
+ 		return 0;
+ 
+ 	if (likely(memcmp(filename->name, su_path, sizeof(su_path))))
+ 		return 0;
+ 
+ 	pr_info("ksu_handle_faccessat: su->sh!\n");
+ 	memcpy_inline(filename->name, sh_path, sizeof(sh_path));
+ 	return 0;
+ }
+ 
+ int ksu_handle_stat(int *dfd, struct filename **filename_ptr, int *flags)
+ {
+-	struct filename *filename = *filename_ptr;
++	struct filename *filename;
++
++	if (!ksu_susfs_sucompat_path_allowed())
++		return 0;
+ 
++	if (unlikely(!filename_ptr))
++		return 0;
++
++	filename = *filename_ptr;
+ 	if (unlikely(IS_ERR(filename) || filename->name == NULL))
+ 		return 0;
+ 
+ 	if (likely(memcmp(filename->name, su_path, sizeof(su_path))))
+ 		return 0;
+ 
+ 	pr_info("ksu_handle_stat: su->sh!\n");
+ 	memcpy_inline(filename->name, sh_path, sizeof(sh_path));
+ 	return 0;
+ }
+ 
+ #else /* LINUX_VERSION_CODE < KERNEL_VERSION(3, 14, 0) */
+ 
  /*
-  * return 0 -> No further checks should be required afterwards
-  * return non-zero -> Further checks should be continued afterwards
-  */
- int ksu_handle_execveat_init(struct filename *filename, struct user_arg_ptr *argv_user, struct user_arg_ptr *envp_user) {
-     int ret = 0;
- 
-     if (current->pid == 1)
-         return -EINVAL;
- 
--    if (!is_init(get_current_cred()))
-+    if (!is_init(current_cred()))
-         return -EINVAL;
- 
-     if (unlikely(!strcmp(filename->name, KSUD_PATH))) {
-         const char __user *argv_user_ptr = get_user_arg_ptr(*argv_user, 0);
-         struct ksu_sulog_pending_event *pending_sucompat = NULL;
- 
-         pr_info("hook_manager: escape to root for init executing ksud: %d\n", current->pid);
-         pending_sucompat = ksu_sulog_capture_sucompat(filename->name, argv_user, GFP_KERNEL);
-         escape_to_root_for_init();
-         if (ret) {
-             pr_err("escape_to_root_for_init() failed: %d\n", ret);
-             return ret;
-         }
-         if (!argv_user_ptr || IS_ERR(argv_user_ptr)) {
-             pr_err("!argv_user_ptr || IS_ERR(argv_user_ptr)\n");
-             return 0;
-         }
-         ksu_sulog_emit_pending(pending_sucompat, ret, GFP_KERNEL);
-         return 0;
-     }
-@@ -165,58 +175,64 @@ int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr,
- extern struct static_key_true is_first_zygote;
- #endif
- 
- int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv,
-             void *envp, int *flags)
- {
- #ifdef KSU_COMPAT_USE_STATIC_KEY
-     if (static_branch_unlikely(&is_first_zygote))
- #else
-     if (unlikely(first_zygote))
- #endif
-         (void)ksu_handle_execveat_ksud(fd, filename_ptr, argv, envp, flags);
- 
-     return ksu_handle_execveat_sucompat(fd, filename_ptr, argv, envp,
-                         flags);
- }
- 
- int ksu_handle_faccessat(int *dfd, struct filename **filename, int *mode,
-              int *__unused_flags)
- {
-+    if (!ksu_susfs_sucompat_path_allowed())
-+        return 0;
-+
-     if (unlikely(IS_ERR(*filename) || (*filename)->name == NULL))
-         return 0;
- 
-     if (likely(memcmp((*filename)->name, su_path, sizeof(su_path))))
-         return 0;
- 
-     if (current_chrooted())
-     {
-         pr_err("ksu_handle_faccessat: su found but NOT allowed! Because current process is running in chrooted environment\n");
-         return 0;
-     }
- 
-     pr_info("ksu_handle_faccessat: su->sh!\n");
-     memcpy((void *)((*filename)->name), sh_path, sizeof(sh_path));
-     return 0;
- }
- 
- int ksu_handle_stat(int *dfd, struct filename **filename, int *flags) {
-+    if (!ksu_susfs_sucompat_path_allowed())
-+        return 0;
-+
-     if (unlikely(IS_ERR(*filename) || (*filename)->name == NULL))
-         return 0;
- 
-     if (likely(memcmp((*filename)->name, su_path, sizeof(su_path))))
-         return 0;
- 
-     if (current_chrooted())
-     {
-         pr_err("ksu_handle_stat: su found but NOT allowed! Because current process is running in chrooted environment\n");
-         return 0;
-     }
- 
-     pr_info("ksu_handle_stat: su->sh!\n");
-     memcpy((void *)((*filename)->name), sh_path, sizeof(sh_path));
-     return 0;
- }
- 
- #else
- __attribute__((hot)) static __always_inline bool __is_su_allowed(const void **ptr_to_check)
- {
+  * 3.4 - 3.13 ABI. These kernels have no struct filename: do_execve_common()
+  * gets a plain kernel string, while the syscall entry points still get the
+  * user pointer. The kernel-side SUSFS port can hook either one; both use
+  * the same function names as the non-SUSFS backends so the same hook code
+  * works no matter whether CONFIG_KSU_SUSFS is set.
+  *

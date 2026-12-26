@@ -6,20 +6,20 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import secrets
 import subprocess
 import tempfile
 import zlib
 
-SOURCE_REF = '1c5b608916357ac86a94cc736e235db1fac4a29d'
+SOURCE_REF = '79f1460fbdb1607c9dc38ae8a90d0f7f090e8511'
 ARM_SHA = '62d66e0ad7bd7f2a183d236ee301a5c73c737c886c7944aa4f39415aab528daf'
+ZERO_ROOT_KEY = '0' * 64
 PROTOCOL = {
     'SUKISU_KPM_SUPERCALL_MAGIC': 0x53554b504d000002,
     'SUKISU_KPM_SUPERCALL_MAGIC2': 0x4b504d4252494447,
     'SUKISU_KPM_SUPERCALL_MAGIC3': 0x53554b494e544552,
     'SUKISU_KPM_ABI_VERSION': 2,
     'SUKISU_KPM_PROBE': 0,
-    'SUKISU_KPM_OUTPUT_MAX': 4096,
+    'SUKISU_KPM_OUTPUT_MAX': 8192,
 }
 
 
@@ -44,9 +44,9 @@ def metadata(text, patched=False):
             cfg['kpimg']['arch'] != 'arm64' or
             set(cfg['kpimg']['config'].split(',')) != {'android', 'release'}):
         raise ValueError('Invalid/stub KPM payload metadata')
-    for key in ('superkey', 'root_superkey'):
-        if cfg['kpimg'].get(key) != '<redacted>':
-            raise ValueError('KPM metadata must redact secrets')
+    if (cfg['kpimg'].get('superkey') != '' or
+            cfg['kpimg'].get('root_superkey') != ZERO_ROOT_KEY):
+        raise ValueError('KPM metadata must have zeroed/disabled superkeys')
     if patched and (cfg['kernel']['patched'] != 'true' or cfg['extras']['num'] != '0'):
         raise ValueError('KPM patch missing, or unexpected bundled modules')
     return cfg
@@ -97,13 +97,14 @@ def patch(directory, bridge, image, report):
     if before['kernel']['patched'] != 'false':
         raise ValueError('Refusing to double-patch Image')
     report.mkdir(parents=True, exist_ok=True)
-    # Private random key goes only through stdin, never argv/logs/manifest.
-    # SukiSU uses the EL1 bridge, not this legacy key interface.
+    # Omit -s/--skey so kptools 0.14+ activates zeroed root_superkey mode:
+    # legacy userspace superkey auth is disabled and no secret ever exists;
+    # SukiSU communicates strictly via the EL1 bridge.
     with tempfile.TemporaryDirectory(prefix='.kpm-', dir=image.parent) as tmp:
         output = Path(tmp) / 'Image'
         result = subprocess.run([str(tool), '--patch', '--image', str(image),
-                                 '--kpimg', str(directory / 'kpimg'), '--skey-fd', '0',
-                                 '--out', str(output)], input=secrets.token_hex(24),
+                                 '--kpimg', str(directory / 'kpimg'),
+                                 '--out', str(output)],
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         (report / 'kpm-patch.log').write_text(result.stdout)
         if result.returncode:

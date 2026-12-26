@@ -49,10 +49,10 @@ ksu_registry() {
 		# redirect, so we address the real branches directly.
 		echo "https://github.com/KernelSU-Next/KernelSU-Next|dev|KernelSU-Next|dev|legacy|-|KernelSU-Next" ;;
 	sukisu-ultra)
-		# Repo moved from the personal ShirkNeko account into its own org.
+		# Active upstream migrated from GitHub to self-hosted Forgejo (SukiSU-Nova).
 		# 'main' is the modular v4 tree (KPM, no SUSFS); 'builtin' is the
 		# non-GKI/source-integrated tree and is the only one with SUSFS Kconfig.
-		echo "https://github.com/SukiSU-Nova/SukiSU-Nova|main|KernelSU|main|builtin|builtin|SukiSU-Ultra" ;;
+		echo "https://git.nya.shirkneko.top:20003/shirkneko/SukiSU|main|KernelSU|main|builtin|builtin|SukiSU-Ultra" ;;
 	resukisu)
 		# Re-fork of SukiSU-Ultra aimed at legacy/non-GKI kernels.
 		echo "https://github.com/ReSukiSU/ReSukiSU|main|KernelSU|main|main|-|ReSukiSU" ;;
@@ -124,17 +124,42 @@ ksu_install() {
 		setup_ref=$ref
 	fi
 
-	# Run the variant's own installer.
-	local setup_url="https://raw.githubusercontent.com/${repo#https://github.com/}/${setup_ref}/kernel/setup.sh"
-	info "running ${setup_url}"
-	(
-		cd "$KERNEL_DIR"
+	# Run the variant's installer (GitHub raw) or deterministic git wire-up
+	# for non-GitHub hosts (e.g. Forgejo, whose builtin setup.sh carries a web URL).
+	if [[ "$repo" == https://github.com/* ]]; then
+		local setup_url="https://raw.githubusercontent.com/${repo#https://github.com/}/${setup_ref}/kernel/setup.sh"
+		info "running ${setup_url}"
+		(
+			cd "$KERNEL_DIR"
+			if [ -n "$ref" ]; then
+				fetch_stdout "$setup_url" | bash -s "$ref"
+			else
+				fetch_stdout "$setup_url" | bash
+			fi
+		) || die "${name} setup.sh failed"
+	else
+		local target_dir="${KERNEL_DIR}/${dir}"
+		info "fetching ${repo} (${ref:-latest tag}) into ${target_dir}"
+		rm -rf "$target_dir"
 		if [ -n "$ref" ]; then
-			fetch_stdout "$setup_url" | bash -s "$ref"
+			git init -q "$target_dir"
+			git -C "$target_dir" remote add origin "${repo}.git"
+			retry 3 git -C "$target_dir" fetch -q --depth=1 origin "$ref" \
+				|| die "failed to fetch '${ref}' from ${repo}"
+			git -C "$target_dir" checkout -q --detach FETCH_HEAD
 		else
-			fetch_stdout "$setup_url" | bash
+			retry 3 git clone -q "$repo" "$target_dir" \
+				|| die "failed to clone ${repo}"
+			local latest_tag
+			latest_tag=$(git -C "$target_dir" describe --abbrev=0 --tags)
+			git -C "$target_dir" checkout -q "$latest_tag"
 		fi
-	) || die "${name} setup.sh failed"
+		ln -sfn "$(realpath --relative-to="${KERNEL_DIR}/drivers" "${target_dir}/kernel")" \
+			"${KERNEL_DIR}/drivers/kernelsu"
+		if ! grep -q 'drivers/kernelsu/Kconfig' "${KERNEL_DIR}/drivers/Kconfig"; then
+			sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' "${KERNEL_DIR}/drivers/Kconfig"
+		fi
+	fi
 
 	# --- verify the installer actually did what it claims ------------------
 	local ksu_dir="${KERNEL_DIR}/${dir}"

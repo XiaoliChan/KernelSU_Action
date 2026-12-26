@@ -42,15 +42,17 @@ struct filename { const char *name; };
 #define likely(x) (x)
 #define unlikely(x) (x)
 #define IS_ERR(x) ((uintptr_t)(x) >= (uintptr_t)-4095)
+#define memcpy_inline(to, from, sz) memcpy((void *)(to), (from), (sz))
 #define pr_info(...) ((void)0)
 #define pr_err(...) ((void)0)
 static const char su_path[] = "/system/bin/su";
 static const char sh_path[] = "/system/bin/sh";
 bool ksu_su_compat_enabled = true;
-bool no_su, in_chroot;
+bool no_su;
 kuid_t task_uid = {65534};
 uid_t granted_uid = 12345;
 int auth_calls;
+bool ksu_su_compat_active(void) { return ksu_su_compat_enabled; }
 bool susfs_is_current_proc_no_su(void) { return no_su; }
 kuid_t current_uid(void) { return task_uid; }
 bool __ksu_is_allow_uid_for_current(uid_t uid) {
@@ -58,7 +60,6 @@ bool __ksu_is_allow_uid_for_current(uid_t uid) {
     ++auth_calls;
     return uid == granted_uid;
 }
-bool current_chrooted(void) { return in_chroot; }
 '''
 
 CASES = r'''
@@ -70,26 +71,27 @@ int main(void) {
     for (unsigned int grant = 0; grant < sizeof(uids)/sizeof(uids[0]); ++grant)
     for (int enabled = 0; enabled <= 1; ++enabled)
     for (int deny = 0; deny <= 1; ++deny)
-    for (int chroot = 0; chroot <= 1; ++chroot)
     for (unsigned int path = 0; path < sizeof(paths)/sizeof(paths[0]); ++path)
     for (int stat = 0; stat <= 1; ++stat) {
         task_uid.val = uids[i]; granted_uid = uids[grant];
-        ksu_su_compat_enabled = enabled; no_su = deny; in_chroot = chroot;
+        ksu_su_compat_enabled = enabled; no_su = deny;
         char buffer[64]; strcpy(buffer, paths[path]);
         struct filename name = {buffer}; struct filename *ptr = &name;
         auth_calls = 0;
         int ret = stat ? ksu_handle_stat(&dfd, &ptr, &flags) :
                          ksu_handle_faccessat(&dfd, &ptr, &mode, &flags);
         assert(ret == 0 && ptr == &name);
-        bool mapped = enabled && !deny && !chroot &&
+        bool mapped = enabled && !deny &&
                       task_uid.val == granted_uid && path == 0;
         const char *expected = mapped ? sh_path : paths[path];
         if (strcmp(buffer, expected)) return 42;
         if (!enabled || deny) assert(auth_calls == 0);
     }
     /* Errors and NULL names must not be dereferenced or rewritten. */
-    ksu_su_compat_enabled = true; no_su = in_chroot = false;
+    ksu_su_compat_enabled = true; no_su = false;
     task_uid.val = granted_uid = 12345;
+    assert(ksu_handle_stat(&dfd, NULL, &flags) == 0);
+    assert(ksu_handle_faccessat(&dfd, NULL, &mode, &flags) == 0);
     struct filename *bad = (void *)(intptr_t)-14;
     assert(ksu_handle_stat(&dfd, &bad, &flags) == 0);
     assert(ksu_handle_faccessat(&dfd, &bad, &mode, &flags) == 0);

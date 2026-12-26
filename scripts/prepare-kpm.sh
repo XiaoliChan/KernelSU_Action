@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 : "${WORKSPACE:?}" "${KERNEL_DIR:?}"
 DEST="${WORKSPACE}/kpm-components"
-REF=1c5b608916357ac86a94cc736e235db1fac4a29d
+REF=79f1460fbdb1607c9dc38ae8a90d0f7f090e8511
 ARM_SHA=62d66e0ad7bd7f2a183d236ee301a5c73c737c886c7944aa4f39415aab528daf
 ARM_URL=https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu/12.2.rel1/binrel/arm-gnu-toolchain-12.2.rel1-x86_64-aarch64-none-elf.tar.xz
 test "$(uname -m)" = x86_64
@@ -14,7 +14,7 @@ mkdir -p "$DEST" "$WORKSPACE/diagnostics"
 SRC=$(mktemp -d "$DEST/source.XXXXXX")
 trap 'rm -rf "$SRC"' EXIT
 git -C "$SRC" init -q
-git -C "$SRC" remote add origin https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch.git
+git -C "$SRC" remote add origin https://git.nya.shirkneko.top:20003/shirkneko/SukiSU_KernelPatch_patch.git
 git -C "$SRC" -c http.version=HTTP/1.1 fetch -q --depth=1 origin "$REF"
 git -C "$SRC" checkout -q --detach FETCH_HEAD
 test "$(git -C "$SRC" rev-parse HEAD)" = "$REF"

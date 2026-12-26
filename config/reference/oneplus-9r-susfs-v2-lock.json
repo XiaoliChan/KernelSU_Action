@@ -1,7 +1,7 @@
 {
   "upstream": "https://gitlab.com/simonpunk/susfs4ksu.git",
   "branch": "gki-android12-5.10",
-  "commit": "6f9968f20f0afa11a21f40ed159262c3b3881c73",
+  "commit": "10182e277155b9b9f3875f1578711ab87da3c991",
   "version": "v2.4.0",
   "files": {
     "kernel_patches/fs/susfs.c": "660cba571005b52645801769e34b464745d1fbb15f32d3d06769f3b573715806",
@@ -12,8 +12,8 @@
   "baseline": {
     "kernel": "592f8d58a29f3691ea332d493806ff58c3075501",
     "compiler_build": 15071444,
-    "sukisu": "4bec532dd447e2852aa8932afa768255350c103a",
-    "kernelpatch": "1c5b608916357ac86a94cc736e235db1fac4a29d",
+    "sukisu": "c776d8abddc2e67a4cfed5f2b6acff0f6869ada1",
+    "kernelpatch": "79f1460fbdb1607c9dc38ae8a90d0f7f090e8511",
     "ksu_features": [
       "ADB-root",
       "KPM"

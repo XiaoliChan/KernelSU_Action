@@ -14,14 +14,14 @@ spec = importlib.util.spec_from_file_location('kpm', ROOT / 'scripts/kpm-compone
 kpm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(kpm)
 
-META = '''[kernel]
+META = f'''[kernel]
 patched=true
 [kpimg]
 version=0xe00
 config=android,release
 arch=arm64
-superkey=<redacted>
-root_superkey=<redacted>
+superkey=
+root_superkey={'0' * 64}
 [extras]
 num=0
 '''
@@ -46,7 +46,8 @@ class KpmTests(unittest.TestCase):
         for old, new in [('0xe00', '0x0'), ('arm64', 'x86_64'),
                          ('android,release', 'android,debug'),
                          ('patched=true', 'patched=false'), ('num=0', 'num=1'),
-                         ('<redacted>', 'plaintext')]:
+                         ('superkey=\n', 'superkey=plaintext\n'),
+                         ('root_superkey=' + '0' * 64, 'root_superkey=1' + '0' * 63)]:
             with self.subTest(new=new), self.assertRaises(ValueError):
                 kpm.metadata(META.replace(old, new), patched=True)
 
@@ -85,11 +86,11 @@ class KpmTests(unittest.TestCase):
                 image.write_bytes(raw)
 
                 def fake_tool(argv, **kwargs):
-                    self.assertEqual(argv[argv.index('--skey-fd') + 1], '0')
-                    self.assertNotIn(kwargs['input'], argv)
-                    self.assertRegex(kwargs['input'], r'^[a-f0-9]{48}$')
+                    for forbidden in ('-s', '--skey', '--root-skey', '--skey-fd'):
+                        self.assertNotIn(forbidden, argv)
+                    self.assertNotIn('input', kwargs)
                     Path(argv[argv.index('--out') + 1]).write_bytes(raw + b'payload' * 1024)
-                    return type('Result', (), {'returncode': 0, 'stdout': 'redacted log'})()
+                    return type('Result', (), {'returncode': 0, 'stdout': 'zeroed superkey log'})()
 
                 post = META if valid else META.replace('0xe00', '0x0')
                 with patch.object(kpm, 'components', return_value={}), \

@@ -1,11 +1,10 @@
 diff --git a/drivers/input/input.c b/drivers/input/input.c
 --- a/drivers/input/input.c
 +++ b/drivers/input/input.c
-@@ -382,6 +382,14 @@
- 			       unsigned int type, unsigned int code, int value)
+@@ -383,6 +383,14 @@ static void input_handle_event(struct input_dev *dev,
  {
  	int disposition = input_get_disposition(dev, type, code, &value);
-+
+ 
 +#ifdef CONFIG_KSU
 +	{
 +		extern int ksu_handle_input_handle_event(unsigned int *type,
@@ -13,30 +12,48 @@ diff --git a/drivers/input/input.c b/drivers/input/input.c
 +		ksu_handle_input_handle_event(&type, &code, &value);
 +	}
 +#endif
- 
++
  	if (disposition != INPUT_IGNORE_EVENT && type != EV_SYN)
  		add_input_randomness(type, code, value);
+ 
 diff --git a/fs/exec.c b/fs/exec.c
 --- a/fs/exec.c
 +++ b/fs/exec.c
-@@ -1900,6 +1900,13 @@
+@@ -1900,7 +1900,30 @@ static int do_execveat_common(int fd, struct filename *filename,
  			      struct user_arg_ptr envp,
  			      int flags)
  {
 +#ifdef CONFIG_KSU
 +	extern int ksu_handle_execveat(int *fd, struct filename **filename,
 +				     void *argv, void *envp, int *flags);
++#ifdef CONFIG_KSU_SUSFS
++	extern int ksu_handle_post_execveat_sucompat(int *fd,
++				     struct filename **filename_ptr, void *argv,
++				     void *envp, int *flags, int *retval);
++	bool is_su_session = false;
++	int retval;
 +
++	if (!IS_ERR(filename))
++		is_su_session = !ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
++	retval = __do_execve_file(fd, filename, argv, envp, flags, NULL);
++	if (unlikely(is_su_session))
++		(void)ksu_handle_post_execveat_sucompat(&fd, &filename, &argv, &envp, &flags, &retval);
++	return retval;
++#else
 +	if (!IS_ERR(filename))
 +		ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
 +#endif
++#endif
++#if !defined(CONFIG_KSU) || !defined(CONFIG_KSU_SUSFS)
  	return __do_execve_file(fd, filename, argv, envp, flags, NULL);
++#endif
  }
  
+ int do_execve_file(struct file *file, void *__argv, void *__envp)
 diff --git a/fs/open.c b/fs/open.c
 --- a/fs/open.c
 +++ b/fs/open.c
-@@ -405,7 +405,29 @@
+@@ -405,7 +405,29 @@ long do_faccessat(int dfd, const char __user *filename, int mode)
  
  	old_cred = override_creds(override_cred);
  retry:
@@ -69,16 +86,25 @@ diff --git a/fs/open.c b/fs/open.c
 diff --git a/fs/read_write.c b/fs/read_write.c
 --- a/fs/read_write.c
 +++ b/fs/read_write.c
-@@ -588,6 +588,14 @@
+@@ -23,6 +23,7 @@
+ #include "internal.h"
+ 
+ #include <linux/uaccess.h>
++#include <linux/jump_label.h>
+ #include <asm/unistd.h>
+ 
+ const struct file_operations generic_ro_fops = {
+@@ -588,6 +589,15 @@ ssize_t ksys_read(unsigned int fd, char __user *buf, size_t count)
  
  SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
  {
-+#ifdef CONFIG_KSU
++#if defined(CONFIG_KSU) && defined(CONFIG_KSU_SUSFS)
 +	{
-+		extern int ksu_handle_sys_read(unsigned int fd,
-+					       char __user **buf_ptr,
-+					       size_t *count_ptr);
-+		ksu_handle_sys_read(fd, &buf, &count);
++		extern struct static_key_true ksu_is_init_rc_hook_enabled;
++		extern void ksu_handle_sys_read(unsigned int fd);
++
++		if (static_branch_unlikely(&ksu_is_init_rc_hook_enabled))
++			ksu_handle_sys_read(fd);
 +	}
 +#endif
  	return ksys_read(fd, buf, count);
@@ -87,7 +113,7 @@ diff --git a/fs/read_write.c b/fs/read_write.c
 diff --git a/fs/stat.c b/fs/stat.c
 --- a/fs/stat.c
 +++ b/fs/stat.c
-@@ -142,6 +142,12 @@
+@@ -142,6 +142,12 @@ int vfs_statx_fd(unsigned int fd, struct kstat *stat,
  	if (f.file) {
  		error = vfs_getattr(&f.file->f_path, stat,
  				    request_mask, query_flags);
@@ -100,7 +126,7 @@ diff --git a/fs/stat.c b/fs/stat.c
  		fdput(f);
  	}
  	return error;
-@@ -182,7 +188,26 @@
+@@ -182,7 +188,26 @@ int vfs_statx(int dfd, const char __user *filename, int flags,
  		lookup_flags |= LOOKUP_EMPTY;
  
  retry:
@@ -130,7 +156,7 @@ diff --git a/fs/stat.c b/fs/stat.c
 diff --git a/kernel/reboot.c b/kernel/reboot.c
 --- a/kernel/reboot.c
 +++ b/kernel/reboot.c
-@@ -311,6 +311,12 @@
+@@ -311,6 +311,13 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
  	struct pid_namespace *pid_ns = task_active_pid_ns(current);
  	char buffer[256];
  	int ret = 0;
@@ -138,7 +164,8 @@ diff --git a/kernel/reboot.c b/kernel/reboot.c
 +	extern int ksu_handle_sys_reboot(int magic1, int magic2,
 +					  unsigned int cmd, void __user **arg);
 +
-+	ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
++	if (!ksu_handle_sys_reboot(magic1, magic2, cmd, &arg))
++		return 0;
 +#endif
  
  	/* We only trust the superuser with rebooting the system. */

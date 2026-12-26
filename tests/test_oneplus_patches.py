@@ -312,6 +312,9 @@ int main(void) {
             text = path.read_text()
             self.assertNotIn('(int *)AT_FDCWD', text)
             self.assertNotIn('ksu_name', text)  # obsolete discarded temporary
+            if path.name == 'kernel-4.19-sukisu-ultra.patch':
+                self.assertIn('+\t\tis_su_session = !ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);', text)
+                self.assertIn('+\t\t(void)ksu_handle_post_execveat_sucompat(&fd, &filename, &argv, &envp, &flags, &retval);', text)
             self.assertIn('+\t\tksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);', text)
             self.assertIn('return __do_execve_file(fd, filename, argv, envp, flags, NULL);', text)
             self.assertIn('+\t\tres = filename_lookup(dfd, name, lookup_flags, &path, NULL);', text)
@@ -339,17 +342,19 @@ int main(void) {
             execve = execve[execve.index('#ifdef CONFIG_KSU'):execve.index('\n}')]
             source = r'''
 #include <assert.h>
+#include <stdbool.h>
 #include <string.h>
 #include <stddef.h>
 #define CONFIG_KSU 1
 #define CONFIG_KSU_SUSFS 1
 #define IS_ERR(x) ((x) == NULL)
+#define unlikely(x) (x)
 struct filename { char *name; };
 struct path { int unused; };
 struct user_arg_ptr { int token; };
 static char buffer[64];
 static struct filename scratch = {buffer};
-static int consumed;
+static int consumed, post_exec_calls, su_session_ret;
 struct filename *getname_flags(const char *s, unsigned int f, void *p) {
     strcpy(buffer, s); return &scratch;
 }
@@ -364,7 +369,13 @@ int ksu_handle_stat(int *dfd, struct filename **name, int *flags) {
     strcpy((*name)->name, "/system/bin/sh"); return 0;
 }
 int ksu_handle_execveat(int *fd, struct filename **name, void *argv, void *envp, int *flags) {
-    assert(fd && flags); *fd = 9; *flags = 17; return 0;
+    assert(fd && flags); *fd = 9; *flags = 17; return su_session_ret;
+}
+int ksu_handle_post_execveat_sucompat(int *fd, struct filename **name, void *argv,
+                                      void *envp, int *flags, int *retval) {
+    assert(fd && *fd == 9 && flags && *flags == 17 && retval);
+    ++post_exec_calls;
+    return 0;
 }
 int __do_execve_file(int fd, struct filename *name, struct user_arg_ptr argv,
                      struct user_arg_ptr envp, int flags, void *file) {
@@ -374,16 +385,21 @@ int __do_execve_file(int fd, struct filename *name, struct user_arg_ptr argv,
             source += 'int access_probe(int dfd, const char *filename, int mode) {\nint res; unsigned int lookup_flags=0; struct path path;\n' + opening + '\nreturn res;\n}\n'
             source += 'int stat_probe(int dfd, const char *filename, int flags) {\nint error; unsigned int lookup_flags=0; struct path path;\n' + stat + '\nreturn error;\n}\n'
             source += 'int exec_probe(int fd, struct filename *filename, struct user_arg_ptr argv, struct user_arg_ptr envp, int flags) {\n' + execve + '\n}\n'
-            source += r'''
-int main(void) {
-    struct user_arg_ptr native = {64}, compat = {32};
+            expected_post = 1 if 'ksu_handle_post_execveat_sucompat' in text else 0
+            source += f'''
+int main(void) {{
+    struct user_arg_ptr native = {{64}}, compat = {{32}};
     assert(access_probe(1, "/system/bin/su", 0) == 0);
     assert(stat_probe(1, "/system/bin/su", 0) == 0);
     assert(consumed == 2);
+    su_session_ret = 0;
     assert(exec_probe(-100, &scratch, native, native, 0) == 64);
+    assert(post_exec_calls == {expected_post});
+    su_session_ret = 1;
     assert(exec_probe(-100, &scratch, compat, compat, 0) == 32);
+    assert(post_exec_calls == {expected_post});
     return 0;
-}
+}}
 '''
             self.compile_run(source)
 

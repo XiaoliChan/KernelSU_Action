@@ -76,7 +76,7 @@ class ControlConfigTests(unittest.TestCase):
     def test_minimal_werror_fixes_keep_strict_build_policy(self):
         hooks = (ROOT / 'patches/oneplus-9r/minimal_hooks/kernel-4.19-sukisu.patch').read_text()
         reboot = hooks.split('diff --git a/kernel/reboot.c b/kernel/reboot.c')[1]
-        self.assertLess(reboot.index('int ret = 0;'), reboot.index('+\tksu_handle_sys_reboot('))
+        self.assertLess(reboot.index('int ret = 0;'), reboot.index('ksu_handle_sys_reboot(magic1,'))
         fixes = (ROOT / 'patches/oneplus-9r/ksu_fixes/sukisu-ultra-minimal/002-nonsusfs-werror.patch').read_text()
         self.assertIn('+#ifndef KSU_NO_PREINIT', fixes)
         self.assertIn('+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)', fixes)
@@ -85,7 +85,13 @@ class ControlConfigTests(unittest.TestCase):
         self.assertNotIn('-Wno-error', profile)
 
     def test_susfs_v2_stage_keeps_combined_root_and_isolates_mount_lifecycle(self):
-        kpm = {'CONFIG_KSU': 'y', 'CONFIG_KSU_FEATURE_ADBROOT': 'y', 'CONFIG_KPM': 'y'}
+        kpm = {
+            'CONFIG_KSU': 'y',
+            'CONFIG_KSU_FEATURE_ADBROOT': 'y',
+            'CONFIG_KSU_LSM_SECURITY_HOOKS': 'y',
+            'CONFIG_KSU_HEURISTIC_IN_TREE_BUILD': 'y',
+            'CONFIG_KPM': 'y',
+        }
         expected = json.loads((ROOT / 'config/reference/oneplus-9r-sukisu-susfs-overrides.json').read_text())
         self.assertTrue(all(expected[k] == v for k, v in kpm.items()))
         self.assertTrue(all(k.startswith('CONFIG_KSU_SUSFS') for k in expected.keys() - kpm.keys()))
