@@ -126,6 +126,10 @@ class ControlConfigTests(unittest.TestCase):
         self.assertIn('static noinline __nocfi int ksu_policy_publish(', cfi_fix)
         self.assertIn('void __nocfi apply_kernelsu_rules(void)', cfi_fix)
         self.assertIn('int __nocfi handle_sepolicy(void __user *user_data, u64 data_len)', cfi_fix)
+        self.assertIn('if (unlikely(!ksu_selinux_hide_hazptr_slot)) {', cfi_fix)
+        init_hunk = cfi_fix.split('void __init ksu_selinux_hide_init()')[1].split('diff --git')[0]
+        self.assertLess(init_hunk.index('ksu_selinux_hide_alloc_hazptr_slot();'),
+                        init_hunk.index('runtime text/rodata patching disabled'))
         self.assertIn('CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=n', commands)
         profiles = list((ROOT / 'config').glob('*.env'))
         self.assertEqual([p.name for p in profiles], ['oneplus-9r-lineage-sukisu-susfs.env'])

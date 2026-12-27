@@ -61,7 +61,7 @@ index e028e3f..dc1fa9e 100644
  #endif
  }
 diff --git a/kernel/feature/selinux_hide.c b/kernel/feature/selinux_hide.c
-index 2ba02ef..2087cc9 100644
+index 2ba02ef..a229422 100644
 --- a/kernel/feature/selinux_hide.c
 +++ b/kernel/feature/selinux_hide.c
 @@ -31,7 +31,11 @@
@@ -95,28 +95,40 @@ index 2ba02ef..2087cc9 100644
  }
  
  static const struct ksu_feature_handler selinux_hide_handler = {
-@@ -615,6 +624,13 @@ static const struct ksu_feature_handler selinux_hide_handler = {
- 
- void __init ksu_selinux_hide_init()
+@@ -617,6 +626,9 @@ void __init ksu_selinux_hide_init()
  {
-+#if !defined(MODULE) && LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
-+	pr_info("selinux_hide: runtime text/rodata patching disabled on built-in < 5.10\n");
-+	if (ksu_register_feature_handler(&selinux_hide_handler)) {
-+		pr_err("Failed to register selinux_hide feature handler\n");
-+	}
-+	return;
-+#else
  	ksu_selinux_hide_alloc_hazptr_slot();
  
++#if !defined(MODULE) && LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
++	pr_info("selinux_hide: runtime text/rodata patching disabled on built-in < 5.10\n");
++#else
  #ifdef CONFIG_KSU_SUSFS
-@@ -628,6 +644,7 @@ void __init ksu_selinux_hide_init()
+ 	// allow selinuxfs.c to lazily build the fake status page on first open
+ 	ksu_fake_status_init_start();
+@@ -624,6 +636,7 @@ void __init ksu_selinux_hide_init()
+ 
+ 	// we init this on a kthread
+ 	kthread_run(ksu_selinux_hide_init_thread, NULL, "kthread");
++#endif
+ 
  	if (ksu_register_feature_handler(&selinux_hide_handler)) {
  		pr_err("Failed to register selinux_hide feature handler\n");
- 	}
-+#endif
- }
+diff --git a/kernel/feature/selinux_hide.h b/kernel/feature/selinux_hide.h
+index 69bb7ad..958f2d7 100644
+--- a/kernel/feature/selinux_hide.h
++++ b/kernel/feature/selinux_hide.h
+@@ -102,6 +102,11 @@ static inline void ksu_selinux_hide_hazptr_free(struct ksu_hide_buf *old_ptr)
+ 	if (!old_ptr)
+ 		return;
  
- void __exit ksu_selinux_hide_exit()
++	if (unlikely(!ksu_selinux_hide_hazptr_slot)) {
++		kfree(old_ptr);
++		return;
++	}
++
+ 	// acquire it on ALL cpus!
+ 	// only free it once ALL slots say that their slot no longer contains old ptr
+ 	unsigned int cpu;
 diff --git a/kernel/hook/lsm/list.c b/kernel/hook/lsm/list.c
 index a64148c..7003dc4 100644
 --- a/kernel/hook/lsm/list.c
