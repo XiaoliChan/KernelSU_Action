@@ -204,3 +204,128 @@ index 5bf1f65..be73f60 100644
  CFLAGS_REMOVE_core/init.o += -fsanitize=shadow-call-stack
 +endif
  endif # CONFIG_KSU_DEBUG
+diff --git a/kernel/selinux/rules.c b/kernel/selinux/rules.c
+index e625226..2603583 100644
+--- a/kernel/selinux/rules.c
++++ b/kernel/selinux/rules.c
+@@ -239,7 +239,7 @@ static void ksu_resolve_fastpath(void)
+ 		ksu_fastpath.latest_granting ? "found" : "missing");
+ }
+ 
+-static int ksu_policy_parse(struct policydb *db, void *buf, size_t len)
++static noinline __nocfi int ksu_policy_parse(struct policydb *db, void *buf, size_t len)
+ {
+ 	struct policy_file fp;
+ 	int ret;
+@@ -260,13 +260,13 @@ static int ksu_policy_parse(struct policydb *db, void *buf, size_t len)
+ 	return 0;
+ }
+ 
+-static void ksu_policy_destroy(struct policydb *db)
++static noinline __nocfi void ksu_policy_destroy(struct policydb *db)
+ {
+ 	if (db && ksu_policydb_destroy_fn)
+ 		ksu_policydb_destroy_fn(db);
+ }
+ 
+-static void ksu_policy_free(struct policydb *db)
++static noinline __nocfi void ksu_policy_free(struct policydb *db)
+ {
+ 	if (!db)
+ 		return;
+@@ -280,8 +280,8 @@ static void ksu_policy_free(struct policydb *db)
+  *
+  * @generation_out is sampled just before the read; the COW swap compares it
+  * under the write lock and aborts if another policy load slipped in. */
+-static int ksu_policy_read_live(struct policydb **db_out, size_t *len_out,
+-				u32 *generation_out)
++static noinline __nocfi int ksu_policy_read_live(struct policydb **db_out, size_t *len_out,
++						 u32 *generation_out)
+ {
+ 	void *buf = NULL;
+ 	size_t len = 0;
+@@ -370,8 +370,8 @@ static void ksu_policy_fixup_config(struct policydb *db, void *data, size_t len)
+ #endif
+ }
+ 
+-static int ksu_policy_write_to(struct policydb *db, void *buf, size_t cap,
+-			       size_t *used_len, size_t *overflow)
++static noinline __nocfi int ksu_policy_write_to(struct policydb *db, void *buf, size_t cap,
++						size_t *used_len, size_t *overflow)
+ {
+ 	struct policy_file fp;
+ 	int ret;
+@@ -412,8 +412,8 @@ static int ksu_policy_write_to(struct policydb *db, void *buf, size_t cap,
+  * just added.  On kernels with put_entry() bounds checking a too-small
+  * buffer is detected and retried; on 3.10/4.4 the guard tail absorbs the
+  * first overflow and fp.len tells us the exact required size. */
+-static int ksu_policy_serialize(struct policydb *db, size_t base_len,
+-				size_t growth, void **buf_out, size_t *len_out)
++static noinline __nocfi int ksu_policy_serialize(struct policydb *db, size_t base_len,
++						 size_t growth, void **buf_out, size_t *len_out)
+ {
+ 	size_t cap;
+ 	int attempt;
+@@ -492,7 +492,7 @@ static void ksu_policy_refresh_after_kernel_reload(void)
+  * the private copy, so this only copies the struct and bumps the generation
+  * while holding policy_rwlock for writing.  The old tables are freed after the
+  * lock is dropped.  No CPU pinning, no preempt hack, no stop_machine(). */
+-static int ksu_policy_try_fast_swap(struct policydb *db, u32 generation)
++static noinline __nocfi int ksu_policy_try_fast_swap(struct policydb *db, u32 generation)
+ {
+ 	struct policydb old;
+ 	unsigned long flags;
+@@ -523,8 +523,8 @@ static int ksu_policy_try_fast_swap(struct policydb *db, u32 generation)
+ /* Publish the private policy.  First try the COW swap when the kernel exposes
+  * policy_rwlock; otherwise hand the serialized image to the kernel's own
+  * security_load_policy().  This function owns @db on every path. */
+-static int ksu_policy_publish(struct policydb *db, size_t base_len,
+-			      size_t growth, u32 generation)
++static noinline __nocfi int ksu_policy_publish(struct policydb *db, size_t base_len,
++					       size_t growth, u32 generation)
+ {
+ 	void *buf = NULL;
+ 	size_t len = 0;
+@@ -586,7 +586,7 @@ static int ksu_policy_publish(struct policydb *db, size_t base_len,
+ 
+ #endif // < 5.10
+ 
+-void apply_kernelsu_rules(void)
++void __nocfi apply_kernelsu_rules(void)
+ {
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+ 	struct policydb *db;
+@@ -914,7 +914,7 @@ static int apply_one_sepolicy_cmd(struct policydb *db, const struct sepol_data *
+ }
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+-int handle_sepolicy(void __user *user_data, u64 data_len)
++int __nocfi handle_sepolicy(void __user *user_data, u64 data_len)
+ {
+ 	struct selinux_policy *pol, *old_pol;
+ 	struct policydb *db;
+@@ -1080,7 +1080,7 @@ static int ksu_apply_sepolicy_batch(struct policydb *db, const u8 *payload,
+ 	return 0;
+ }
+ 
+-int handle_sepolicy(void __user *user_data, u64 data_len)
++int __nocfi handle_sepolicy(void __user *user_data, u64 data_len)
+ {
+ 	u8 *payload;
+ 	struct policydb *next;
+diff --git a/kernel/selinux/selinux.h b/kernel/selinux/selinux.h
+index f4110d3..2205c3c 100644
+--- a/kernel/selinux/selinux.h
++++ b/kernel/selinux/selinux.h
+@@ -32,9 +32,9 @@ bool is_init(const struct cred* cred);
+ 
+ bool is_adbd(const struct cred *cred);
+ 
+-void apply_kernelsu_rules();
++void __nocfi apply_kernelsu_rules();
+ 
+-int handle_sepolicy(void __user *user_data, u64 data_len);
++int __nocfi handle_sepolicy(void __user *user_data, u64 data_len);
+ 
+ void setup_ksu_cred();
+ 
