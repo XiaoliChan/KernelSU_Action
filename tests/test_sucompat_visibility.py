@@ -182,8 +182,9 @@ int main(void) {
     return leaked_cred_refs;
 }
 '''
-        # Pre-fix code increments cred usage twice without put_cred().
-        self.compile_run(guard_harness(False), 2)
+        # Upstream 6ab9d6534388 already replaced get_current_cred() with
+        # current_cred(); verify both sides stay free of leaked cred refs.
+        self.compile_run(guard_harness(False), 0)
         # Patched code borrows current_cred() with zero leaked references.
         self.compile_run(guard_harness(True), 0)
 

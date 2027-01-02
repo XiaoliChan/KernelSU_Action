@@ -1,18 +1,8 @@
-diff --git a/include/linux/susfs_def.h b/include/linux/susfs_def.h
---- a/include/linux/susfs_def.h
-+++ b/include/linux/susfs_def.h
-@@ -5,6 +5,7 @@
- #include <linux/bitops.h>
- #include <linux/bitmap.h>
- #include <linux/string.h>
-+#include <linux/cred.h>
- 
- /********/
- /* ENUM */
 diff --git a/fs/susfs.c b/fs/susfs.c
+index f2f0872..6eef88e 100644
 --- a/fs/susfs.c
 +++ b/fs/susfs.c
-@@ -182,6 +182,7 @@
+@@ -182,6 +182,7 @@ void susfs_spoof_avd_allowed_rcu(u32 s_type, u32 t_type, u32 c_type, u32 *avd_al
   * susfs_restore_creds() afterwards.
   * Returns the original credentials on success, NULL on failure.
   */
@@ -20,7 +10,7 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  static struct cred *susfs_switch_to_ksu_domain(void) {
  	struct cred *orig_cred = NULL;
  	struct cred *cred = NULL;
-@@ -222,6 +223,7 @@
+@@ -222,6 +223,7 @@ static void susfs_restore_creds(struct cred *orig_cred) {
  
  	commit_creds(orig_cred);
  }
@@ -28,7 +18,7 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  
  /* sus_path */
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-@@ -2063,8 +2063,28 @@
+@@ -2468,8 +2470,28 @@ static int susfs_handle_sdcard_inode_event(struct fsnotify_mark *mark, u32 mask,
  	return 0;
  }
  
@@ -57,3 +47,15 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  };
  
  static int add_mark_on_inode(struct inode *inode, u32 mask,
+diff --git a/include/linux/susfs_def.h b/include/linux/susfs_def.h
+index dab60eb..a42b6b8 100644
+--- a/include/linux/susfs_def.h
++++ b/include/linux/susfs_def.h
+@@ -5,6 +5,7 @@
+ #include <linux/bitops.h>
+ #include <linux/bitmap.h>
+ #include <linux/string.h>
++#include <linux/cred.h>
+ 
+ /********/
+ /* ENUM */

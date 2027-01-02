@@ -1,7 +1,8 @@
 diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
+index 2505f46..f4e8824 100644
 --- a/kernel/feature/sucompat.c
 +++ b/kernel/feature/sucompat.c
-@@ -55,49 +55,59 @@ static char __user *ksud_user_path(void)
+@@ -55,40 +55,50 @@ static char __user *ksud_user_path(void)
  {
  	constexpr char ksud_path[16] = KSUD_PATH;
  	return userspace_stack_buffer(ksud_path, sizeof(ksud_path));
@@ -40,30 +41,20 @@ diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
  	if (current->pid == 1)
  		return -EINVAL;
  
--	if (!is_init(get_current_cred()))
-+	if (!is_init(current_cred()))
+ 	if (!is_init(current_cred()))
  		return -EINVAL;
  
  	if (unlikely(!strcmp(filename->name, KSUD_PATH))) {
+ 		struct ksu_sulog_pending_event *pending_sucompat = NULL;
+ 
  		pr_info("hook_manager: escape to root for init executing ksud: %d\n", current->pid);
- #ifdef CONFIG_KSU_FEATURE_SULOG
- 		ksu_sulog_emit(KSU_SULOG_EVENT_SUCOMPAT, NULL, 0, GFP_KERNEL);
- #endif
+ 		pending_sucompat = ksu_sulog_capture_sucompat_argp(filename->name, argv_user, GFP_KERNEL);
  		ret = escape_to_root_for_init();
+ 		ksu_sulog_emit_pending(pending_sucompat, ret, GFP_KERNEL);
  		if (ret) {
  			pr_err("escape_to_root_for_init() failed: %d\n", ret);
- 			return ret;
- 		}
- 		return 0;
- 	}
+@@ -168,57 +178,71 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
  
- 	if (likely(!strstr(filename->name, "/app_process") && !strstr(filename->name, "/adbd") &&
- 		   !strstr(filename->name, "/stub_zygote"))) {
- 		pr_info("susfs: mark no sucompat checks for pid: '%d', exec: '%s'\n",
- 			current->pid, filename->name);
- 		susfs_set_current_proc_no_su();
-@@ -165,57 +175,71 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
- 	memcpy_inline(filename->name, ksud_path, sizeof(ksud_path));
  	return 0;
  }
  

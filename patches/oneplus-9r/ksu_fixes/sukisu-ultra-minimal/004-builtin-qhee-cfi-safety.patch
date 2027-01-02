@@ -61,7 +61,7 @@ index e028e3f..dc1fa9e 100644
  #endif
  }
 diff --git a/kernel/feature/selinux_hide.c b/kernel/feature/selinux_hide.c
-index 2ba02ef..a229422 100644
+index d4030b0..ed7bab2 100644
 --- a/kernel/feature/selinux_hide.c
 +++ b/kernel/feature/selinux_hide.c
 @@ -31,7 +31,11 @@
@@ -76,7 +76,7 @@ index 2ba02ef..a229422 100644
  
  // selinux_setprocattr handler
  static __always_inline int ksu_hide_setprocattr_inline(const char *name, void *value, size_t size)
-@@ -585,6 +589,10 @@ static int selinux_hide_feature_get(u64 *value)
+@@ -630,6 +634,10 @@ static int selinux_hide_feature_get(u64 *value)
  
  static int selinux_hide_feature_set(u64 value)
  {
@@ -87,7 +87,7 @@ index 2ba02ef..a229422 100644
  	bool enable = value != 0;
  	int ret = 0;
  
-@@ -604,6 +612,7 @@ static int selinux_hide_feature_set(u64 value)
+@@ -649,6 +657,7 @@ static int selinux_hide_feature_set(u64 value)
  #endif
  
  	return ret;
@@ -95,7 +95,7 @@ index 2ba02ef..a229422 100644
  }
  
  static const struct ksu_feature_handler selinux_hide_handler = {
-@@ -617,6 +626,9 @@ void __init ksu_selinux_hide_init()
+@@ -662,6 +671,9 @@ void __init ksu_selinux_hide_init()
  {
  	ksu_selinux_hide_alloc_hazptr_slot();
  
@@ -105,7 +105,7 @@ index 2ba02ef..a229422 100644
  #ifdef CONFIG_KSU_SUSFS
  	// allow selinuxfs.c to lazily build the fake status page on first open
  	ksu_fake_status_init_start();
-@@ -624,6 +636,7 @@ void __init ksu_selinux_hide_init()
+@@ -669,6 +681,7 @@ void __init ksu_selinux_hide_init()
  
  	// we init this on a kthread
  	kthread_run(ksu_selinux_hide_init_thread, NULL, "kthread");
@@ -217,7 +217,7 @@ index 5bf1f65..be73f60 100644
 +endif
  endif # CONFIG_KSU_DEBUG
 diff --git a/kernel/selinux/rules.c b/kernel/selinux/rules.c
-index e625226..2603583 100644
+index 0ab4952..21575a9 100644
 --- a/kernel/selinux/rules.c
 +++ b/kernel/selinux/rules.c
 @@ -239,7 +239,7 @@ static void ksu_resolve_fastpath(void)
@@ -307,7 +307,7 @@ index e625226..2603583 100644
  {
  #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
  	struct policydb *db;
-@@ -914,7 +914,7 @@ static int apply_one_sepolicy_cmd(struct policydb *db, const struct sepol_data *
+@@ -919,7 +919,7 @@ static int apply_one_sepolicy_cmd(struct policydb *db, const struct sepol_data *
  }
  
  #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
@@ -316,7 +316,7 @@ index e625226..2603583 100644
  {
  	struct selinux_policy *pol, *old_pol;
  	struct policydb *db;
-@@ -1080,7 +1080,7 @@ static int ksu_apply_sepolicy_batch(struct policydb *db, const u8 *payload,
+@@ -1089,7 +1089,7 @@ static int ksu_apply_sepolicy_batch(struct policydb *db, const u8 *payload,
  	return 0;
  }
  
